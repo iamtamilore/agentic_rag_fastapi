@@ -16,8 +16,16 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
-    """Verifies a plain-text password against a hashed one."""
-    return pwd_context.verify(plain_password, hashed_password)
+    """Verifies a plain-text password against a hashed one.
+
+    A malformed or unreadable stored hash is treated as a failed login rather
+    than an unhandled exception, so a corrupt credential row cannot turn into
+    a server error that tells an attacker the row exists.
+    """
+    try:
+        return pwd_context.verify(plain_password, hashed_password)
+    except Exception:
+        return False
 
 
 # --- JWT (JSON Web Token) Setup ---

@@ -2,49 +2,80 @@ from fastapi import FastAPI, HTTPException, Depends, status
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from pydantic import BaseModel
 import os
-import re
-from typing import List, Annotated, Dict, Any
+from typing import Annotated, Any
 
 from .db_manager import DatabaseManager
 from .auth.security import verify_password, create_access_token, verify_access_token
-from langchain_community.embeddings import OllamaEmbeddings
-from langchain_community.llms import Ollama
+from .auth.access import READ, READ_WRITE, resolve_access
+from .pii import redact_free_text, redact_patient_identifiers
 
 # --- Security Setup ---
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 app = FastAPI(title="Clinical RAG Co-pilot API", version="1.0.0")
 
-# --- Core Components Initialization ---
-db_password = os.getenv("DB_PASSWORD")
-if not db_password:
-    raise RuntimeError("DB_PASSWORD must be set in the environment")
-db_manager = DatabaseManager(
-    host=os.getenv("DB_HOST", "db"),
-    port=os.getenv("DB_PORT", "5432"),
-    user=os.getenv("DB_USER", "rag_user"),
-    password=db_password,
-    dbname=os.getenv("DB_NAME", "rag_db"),
-)
-embeddings_model = OllamaEmbeddings(
-    model=os.getenv("EMBEDDING_MODEL", "nomic-embed-text"),
-    base_url=os.getenv("OLLAMA_BASE_URL", "http://ollama:11434"),
-)
-llm = Ollama(
-    model=os.getenv("LLM_MODEL", "llama3.1"),
-    base_url=os.getenv("OLLAMA_BASE_URL", "http://ollama:11434"),
-)
+
+# --- Component Providers ---
+# The database, the embedding model and the language model are created on first
+# use rather than at import time. Importing the app therefore does not require
+# a running database or a running model server, which is what lets the test
+# suite exercise the authorization and redaction logic without infrastructure.
+_db_manager: DatabaseManager | None = None
+_embeddings_model = None
+_llm = None
 
 
-# --- PII Redaction Helper ---
-def redact_pii(text: str, patient_name: str) -> str:
-    if patient_name:
-        return re.sub(
-            r"\b" + re.escape(patient_name) + r"\b",
-            "[PATIENT_NAME]",
-            text,
-            flags=re.IGNORECASE,
+def get_db_manager() -> DatabaseManager:
+    global _db_manager
+    if _db_manager is None:
+        db_password = os.getenv("DB_PASSWORD")
+        if not db_password:
+            raise RuntimeError("DB_PASSWORD must be set in the environment")
+        _db_manager = DatabaseManager(
+            host=os.getenv("DB_HOST", "db"),
+            port=os.getenv("DB_PORT", "5432"),
+            user=os.getenv("DB_USER", "rag_user"),
+            password=db_password,
+            dbname=os.getenv("DB_NAME", "rag_db"),
         )
-    return text
+    return _db_manager
+
+
+def get_embeddings_model():
+    global _embeddings_model
+    if _embeddings_model is None:
+        from langchain_community.embeddings import OllamaEmbeddings
+
+        _embeddings_model = OllamaEmbeddings(
+            model=os.getenv("EMBEDDING_MODEL", "nomic-embed-text"),
+            base_url=os.getenv("OLLAMA_BASE_URL", "http://ollama:11434"),
+        )
+    return _embeddings_model
+
+
+def get_llm():
+    global _llm
+    if _llm is None:
+        from langchain_community.llms import Ollama
+
+        _llm = Ollama(
+            model=os.getenv("LLM_MODEL", "llama3.1"),
+            base_url=os.getenv("OLLAMA_BASE_URL", "http://ollama:11434"),
+        )
+    return _llm
+
+
+def _format_event_date(value: Any) -> str:
+    """Format an event date whether it arrived as a date or as text.
+
+    Postgres returns a date object for a DATE column, but a row that came
+    from a cache or a fixture may already be a string. Both are handled so a
+    formatting difference cannot take down a clinical request.
+    """
+    if value is None:
+        return "unknown"
+    if hasattr(value, "strftime"):
+        return value.strftime("%Y-%m-%d")
+    return str(value)
 
 
 # --- API Data Models ---
@@ -94,7 +125,10 @@ class SOAPNoteResponse(BaseModel):
 
 
 # --- Security Dependency ---
-async def get_current_doctor(token: Annotated[str, Depends(oauth2_scheme)]) -> Doctor:
+async def get_current_doctor(
+    token: Annotated[str, Depends(oauth2_scheme)],
+    db: Annotated[DatabaseManager, Depends(get_db_manager)],
+) -> Doctor:
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -103,10 +137,66 @@ async def get_current_doctor(token: Annotated[str, Depends(oauth2_scheme)]) -> D
     payload = verify_access_token(token)
     if not payload or not payload.get("sub"):
         raise credentials_exception
-    doctor_data = db_manager.get_doctor_by_username(payload.get("sub"))
+    doctor_data = db.get_doctor_by_username(payload.get("sub"))
     if doctor_data is None:
         raise credentials_exception
     return Doctor(**doctor_data)
+
+
+def enforce_patient_access(
+    db: DatabaseManager,
+    current_doctor: Doctor,
+    patient_id: int,
+    required_scope: str = READ,
+) -> None:
+    """Block a request that the caller's care team does not cover.
+
+    A denied attempt is written to the audit log with outcome 'denied' before
+    the 403 is raised, so a probe against someone else's record is itself
+    visible afterwards.
+    """
+    decision = resolve_access(
+        db,
+        doctor_id=current_doctor.id,
+        doctor_role=current_doctor.role,
+        patient_id=patient_id,
+        required_scope=required_scope,
+    )
+    if decision.allowed:
+        return
+
+    db.log_action(
+        doctor_id=current_doctor.id,
+        action=f"DENIED_{required_scope.upper()}_PATIENT_ACCESS",
+        patient_id=patient_id,
+        outcome="denied",
+    )
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="You are not assigned to this patient.",
+    )
+
+
+def require_patient_access(
+    patient_id: int,
+    current_doctor: Annotated[Doctor, Depends(get_current_doctor)],
+    db: Annotated[DatabaseManager, Depends(get_db_manager)],
+) -> Doctor:
+    """Path-parameter dependency for patient-scoped read endpoints."""
+    enforce_patient_access(db, current_doctor, patient_id, required_scope=READ)
+    return current_doctor
+
+
+def require_patient_write_access(
+    patient_id: int,
+    current_doctor: Annotated[Doctor, Depends(get_current_doctor)],
+    db: Annotated[DatabaseManager, Depends(get_db_manager)],
+) -> Doctor:
+    """Path-parameter dependency for endpoints that change clinical records."""
+    enforce_patient_access(
+        db, current_doctor, patient_id, required_scope=READ_WRITE
+    )
+    return current_doctor
 
 
 # --- API Endpoints ---
@@ -117,9 +207,10 @@ def read_root():
 
 @app.post("/token", response_model=Token)
 async def login_for_access_token(
-    form_data: Annotated[OAuth2PasswordRequestForm, Depends()]
+    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    db: Annotated[DatabaseManager, Depends(get_db_manager)],
 ):
-    doctor = db_manager.get_doctor_by_username(form_data.username)
+    doctor = db.get_doctor_by_username(form_data.username)
     if not doctor or not verify_password(form_data.password, doctor["hashed_password"]):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -129,7 +220,7 @@ async def login_for_access_token(
     access_token = create_access_token(
         data={"sub": doctor["username"], "role": doctor["role"]}
     )
-    db_manager.log_action(doctor_id=doctor["id"], action="DOCTOR_LOGIN")
+    db.log_action(doctor_id=doctor["id"], action="DOCTOR_LOGIN")
     return {"access_token": access_token, "token_type": "bearer"}
 
 
@@ -137,17 +228,33 @@ async def login_for_access_token(
 async def find_patient(
     request: PatientLookupRequest,
     current_doctor: Annotated[Doctor, Depends(get_current_doctor)],
+    db: Annotated[DatabaseManager, Depends(get_db_manager)],
 ):
-    patient_id = db_manager.find_patient_by_details(
-        request.first_name, request.last_name, request.date_of_birth
-    )
+    # Lookup is scoped to the caller's care team. Searching the whole patient
+    # table by name and date of birth would hand out the existence of records
+    # the caller has no business seeing.
+    if current_doctor.role == "admin":
+        patient_id = db.find_patient_by_details(
+            request.first_name, request.last_name, request.date_of_birth
+        )
+    else:
+        patient_id = db.find_assigned_patient_by_details(
+            current_doctor.id,
+            request.first_name,
+            request.last_name,
+            request.date_of_birth,
+        )
     if patient_id is None:
         raise HTTPException(
-            status_code=404, detail="Patient not found or details are ambiguous."
+            status_code=404,
+            detail=(
+                "Patient not found, details are ambiguous, or you are not "
+                "assigned to this patient."
+            ),
         )
-    db_manager.log_action(
+    db.log_action(
         doctor_id=current_doctor.id,
-        action=f"SEARCHED_FOR_PATIENT",
+        action="SEARCHED_FOR_PATIENT",
         patient_id=patient_id,
     )
     return PatientLookupResponse(
@@ -160,18 +267,26 @@ async def find_patient(
 async def ask_question(
     request: QueryRequest,
     current_doctor: Annotated[Doctor, Depends(get_current_doctor)],
+    db: Annotated[DatabaseManager, Depends(get_db_manager)],
 ):
-    question_embedding = embeddings_model.embed_query(request.question)
+    # Authorization first. A doctor who is not on this patient's care team does
+    # not get to reach the retrieval step at all.
+    enforce_patient_access(db, current_doctor, request.patient_id, required_scope=READ)
 
-    # Updated to correctly handle the richer data from db_manager
-    retrieved_docs_with_metadata = db_manager.find_similar_chunks(
+    question_embedding = get_embeddings_model().embed_query(request.question)
+
+    retrieved_docs_with_metadata = db.find_similar_chunks(
         request.patient_id, question_embedding, k=3
     )
 
     retrieved_content = []
     if retrieved_docs_with_metadata:
         for doc in retrieved_docs_with_metadata:
-            formatted_doc = f"Date: {doc['event_date'].strftime('%Y-%m-%d')}\nPhysician: {doc['attending_physician']}\nContent: {doc['content']}"
+            formatted_doc = (
+                f"Date: {_format_event_date(doc.get('event_date'))}\n"
+                f"Physician: {doc.get('attending_physician')}\n"
+                f"Content: {doc.get('content')}"
+            )
             retrieved_content.append(formatted_doc)
 
     context_string = (
@@ -180,44 +295,59 @@ async def ask_question(
         else "No relevant medical records were found for this patient."
     )
 
-    prompt_template = (
-        f"CONTEXT:\n{context_string}\n\nUSER'S QUESTION:\n{request.question}\n\nANSWER:"
-    )
-    final_answer = llm.invoke(prompt_template)
+    patient_info = db.get_patient_by_id(request.patient_id)
 
-    patient_info = db_manager.get_patient_by_id(request.patient_id)
-    patient_name = (
-        f"{patient_info['first_name']} {patient_info['last_name']}"
-        if patient_info
-        else ""
+    # Direct identifiers are stripped before the note text reaches the model.
+    # The clinical substance stays: diagnoses, medications, measurements and
+    # findings are what the answer is built from.
+    redacted_context = redact_patient_identifiers(context_string, patient_info)
+    redacted_question = redact_free_text(request.question)
+
+    prompt_template = (
+        f"CONTEXT:\n{redacted_context}\n\n"
+        f"USER'S QUESTION:\n{redacted_question}\n\nANSWER:"
     )
-    db_manager.log_query(
+    final_answer = get_llm().invoke(prompt_template)
+    redacted_answer = redact_patient_identifiers(final_answer, patient_info)
+
+    db.log_query(
         request.patient_id,
-        redact_pii(request.question, patient_name),
-        context_string,
-        redact_pii(final_answer, patient_name),
+        redacted_question,
+        redacted_context,
+        redacted_answer,
     )
-    db_manager.log_action(
+    db.log_action(
         doctor_id=current_doctor.id,
         action="ASKED_QUESTION",
         patient_id=request.patient_id,
     )
 
-    # Return the formatted content for the API response
-    return QueryResponse(answer=final_answer, retrieved_context=retrieved_content)
+    # Return the redacted context for the same reason it was redacted on the way in.
+    return QueryResponse(
+        answer=redacted_answer,
+        retrieved_context=[
+            redact_patient_identifiers(chunk, patient_info) for chunk in retrieved_content
+        ],
+    )
 
 
 @app.post("/patients/{patient_id}/notes", response_model=SOAPNoteResponse)
 async def create_soap_note(
     patient_id: int,
     request: SOAPNoteRequest,
-    current_doctor: Annotated[Doctor, Depends(get_current_doctor)],
+    current_doctor: Annotated[Doctor, Depends(require_patient_write_access)],
+    db: Annotated[DatabaseManager, Depends(get_db_manager)],
 ):
     try:
-        rag_content = f"Subjective: {request.subjective}\nObjective: {request.objective}\nAssessment: {request.assessment}\nPlan: {request.plan}"
-        note_embedding = embeddings_model.embed_query(rag_content)
+        rag_content = (
+            f"Subjective: {request.subjective}\n"
+            f"Objective: {request.objective}\n"
+            f"Assessment: {request.assessment}\n"
+            f"Plan: {request.plan}"
+        )
+        note_embedding = get_embeddings_model().embed_query(rag_content)
 
-        db_manager.insert_new_soap_note(
+        db.insert_new_soap_note(
             patient_id=patient_id,
             attending_physician=current_doctor.full_name,
             subjective=request.subjective,
@@ -227,7 +357,7 @@ async def create_soap_note(
             embedding=note_embedding,
         )
 
-        db_manager.log_action(
+        db.log_action(
             doctor_id=current_doctor.id,
             action="CREATED_SOAP_NOTE",
             patient_id=patient_id,
@@ -235,7 +365,9 @@ async def create_soap_note(
         return SOAPNoteResponse(
             success=True, message="New SOAP note successfully saved."
         )
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
-            status_code=500, detail=f"Failed to save SOAP note: {str(e)}"
-        )
+            status_code=500, detail="Failed to save SOAP note."
+        ) from e

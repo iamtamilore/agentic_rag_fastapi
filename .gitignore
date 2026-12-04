@@ -47,6 +47,11 @@ logs/
 *.db
 *.sqlite3
 
+# Clinical data (PHI) must never be committed
+patient_data.csv
+data/*.csv
+*.patient.csv
+
 # Temporary files
 *.tmp
 *.temp

@@ -1,0 +1,191 @@
+{
+  "generated_on": "2026-12-04",
+  "questions": 20,
+  "retrieval_hits": 20,
+  "correct_answers": 20,
+  "grounded_answers": 19,
+  "results": [
+    {
+      "question": "Has this patient ever had a bad reaction to a medicine?",
+      "evidence": "drug allergy",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "Based on the provided information, it does not appear that the patient has reported or experienced any adverse reactions to medications at this point in time. The physician's notes only mention the initiation of sumatriptan for migraine treatment and metformin for type 2 diabetes management without any indication of a negative reaction."
+    },
+    {
+      "question": "What is the blood pressure reading on file?",
+      "evidence": "128 over 82",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "The blood pressure reading on file is 128 over 82."
+    },
+    {
+      "question": "How well controlled is the diabetes?",
+      "evidence": "HbA1c",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "The patient's HbA1c level, which is a measure of average blood glucose control over the past 2-3 months, is 6.8 percent. This indicates that their diabetes is well-controlled, as the American Diabetes Association recommends an HbA1c target of less than 7% for most adults with type 2 diabetes."
+    },
+    {
+      "question": "What neurological symptoms have been recorded?",
+      "evidence": "photophobia",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "Migraine with photophobia. \n\nNote: Photophobia is a symptom often associated with migraine headaches where the patient experiences sensitivity to light."
+    },
+    {
+      "question": "Which migraine medication is being taken?",
+      "evidence": "sumatriptan",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "Sumatriptan"
+    },
+    {
+      "question": "What was the HbA1c value at the last review?",
+      "evidence": "HbA1c",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "6.8 percent. (From the record dated 2024-02-20)"
+    },
+    {
+      "question": "Has the patient had any imaging or scans?",
+      "evidence": "ultrasound",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "Yes, an ultrasound of the abdomen was performed on May 5th, which showed no abnormality."
+    },
+    {
+      "question": "What is the patient's current medication list?",
+      "evidence": "metformin",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "Based on the provided medical records:\n\n* The patient has been prescribed Sumatriptan 50mg as needed for migraines.\n* The patient has also been prescribed Metformin 500mg twice daily for type 2 diabetes.\n\nTherefore, the patient's current medication list consists of:\n\n1. Sumatriptan (as needed)\n2. Metformin 500mg twice daily"
+    },
+    {
+      "question": "Are there any drug allergies recorded?",
+      "evidence": "drug allergy",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "No, the patient reports \"no known drug allergy at this visit.\""
+    },
+    {
+      "question": "What is the patient's blood pressure trend?",
+      "evidence": "128 over 82",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "Unfortunately, there is not enough information to determine a specific \"trend\" in the patient's blood pressure readings. However, we can analyze the two recorded measurements:\n\n- On 2024-02-20, the blood pressure was measured at 128 over 82.\n- There are no other recorded blood pressure readings within this time frame or later.\n\nIt is not possible to determine a trend from only one data point."
+    },
+    {
+      "question": "Has the patient ever been prescribed a statin?",
+      "evidence": "metformin",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "No information is provided about the patient being prescribed a statin in the given context."
+    },
+    {
+      "question": "What symptoms relate to the patient's migraine?",
+      "evidence": "photophobia",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "The symptom that relates to the patient's migraine is photophobia (sensitivity to light). This was reported by the patient on January 10, 2024, when sumatriptan 50mg was prescribed \"as needed\" for a migraine."
+    },
+    {
+      "question": "Summarise the patient's diabetes management.",
+      "evidence": "metformin",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": false,
+      "unsupported_claims": [
+        "number:7"
+      ],
+      "answer": "Based on the provided information, the patient is being managed for type 2 diabetes with:\n\n* Metformin 500mg taken twice daily.\n* An HbA1c level of 6.8 percent, which indicates good glycemic control (typically, an HbA1c below 7% is considered well-managed)."
+    },
+    {
+      "question": "Any record of a hospital admission?",
+      "evidence": "no hospital admission",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "No, there is no record of a hospital admission required or made. According to the first entry on 2024-05-05, it was specifically noted that \"no hospital admission required\"."
+    },
+    {
+      "question": "What does the note say about the patient's blood pressure?",
+      "evidence": "128 over 82",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "The patient's blood pressure is 128 over 82. This was recorded on February 20th, 2024."
+    },
+    {
+      "question": "Has this patient ever reacted badly to any medication?",
+      "evidence": "drug allergy",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "No, according to the records provided, there is no mention of a known drug allergy or an adverse reaction to any medication at any visit. In fact, on the first visit (2024-01-10), it's mentioned that \"no known drug allergy\" was present at that time."
+    },
+    {
+      "question": "List the clinical findings in the most recent note.",
+      "evidence": "ultrasound",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "Based on the most recent note (2024-05-05), there are no specific clinical findings mentioned. The note indicates a routine review, an ultrasound of the abdomen was performed with no abnormalities found, and it states \"no hospital admission required\". \n\nThis implies that the patient is currently stable and does not have any acute or pressing concerns that need to be addressed in this visit."
+    },
+    {
+      "question": "Is there a documented allergy to any antibiotic?",
+      "evidence": "drug allergy",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "There is no mention of an allergy to antibiotics in the provided medical context. The content only mentions that at the first visit (2024-01-10), the patient reported no known drug allergies, and no further information about antibiotic allergies has been noted since then."
+    },
+    {
+      "question": "What type of diabetes does the patient have?",
+      "evidence": "type 2 diabetes",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "The patient has Type 2 diabetes. This is stated in the first content snippet from 2024-02-20 where it mentions Metformin (a common medication for Type 2 diabetes) being prescribed twice daily."
+    },
+    {
+      "question": "How often is the metformin taken?",
+      "evidence": "twice daily",
+      "retrieval_hit": true,
+      "answer_correct": true,
+      "grounded": true,
+      "unsupported_claims": [],
+      "answer": "The patient takes Metformin 500mg twice daily for type 2 diabetes."
+    }
+  ]
+}
