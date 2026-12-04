@@ -21,10 +21,13 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 # --- JWT (JSON Web Token) Setup ---
-# These should be in environment variables for a real production app.
-SECRET_KEY = os.getenv("SECRET_KEY", "a_very_secret_key_that_should_be_changed")
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
+# SECRET_KEY must be set in the environment. No default: a predictable
+# signing key is a critical vulnerability.
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError("SECRET_KEY must be set in the environment")
+ALGORITHM = os.getenv("JWT_ALGORITHM", "HS256")
+ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "30"))
 
 
 def create_access_token(data: dict, expires_delta: timedelta | None = None) -> str:

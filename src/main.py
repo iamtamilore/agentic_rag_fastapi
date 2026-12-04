@@ -15,17 +15,24 @@ oauth2_scheme = OAuth2PasswordBearer(tokenUrl="token")
 app = FastAPI(title="Clinical RAG Co-pilot API", version="1.0.0")
 
 # --- Core Components Initialization ---
+db_password = os.getenv("DB_PASSWORD")
+if not db_password:
+    raise RuntimeError("DB_PASSWORD must be set in the environment")
 db_manager = DatabaseManager(
     host=os.getenv("DB_HOST", "db"),
     port=os.getenv("DB_PORT", "5432"),
     user=os.getenv("DB_USER", "rag_user"),
-    password=os.getenv("DB_PASSWORD", "password123"),
+    password=db_password,
     dbname=os.getenv("DB_NAME", "rag_db"),
 )
 embeddings_model = OllamaEmbeddings(
-    model="nomic-embed-text", base_url="http://ollama:11434"
+    model=os.getenv("EMBEDDING_MODEL", "nomic-embed-text"),
+    base_url=os.getenv("OLLAMA_BASE_URL", "http://ollama:11434"),
 )
-llm = Ollama(model="llama3.1", base_url="http://ollama:11434")
+llm = Ollama(
+    model=os.getenv("LLM_MODEL", "llama3.1"),
+    base_url=os.getenv("OLLAMA_BASE_URL", "http://ollama:11434"),
+)
 
 
 # --- PII Redaction Helper ---
