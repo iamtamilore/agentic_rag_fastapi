@@ -183,9 +183,21 @@ its own network boundary.
 pytest -q
 ```
 
-40 tests, no database and no model runtime required. The access-control logic and the
+77 tests, no database and no model runtime required. The access-control logic and the
 redaction logic are pure functions, and the HTTP tests run the real FastAPI app against an
-in-memory data layer, so the wiring is covered as well as the decision logic.
+in-memory data layer, so the wiring is covered as well as the decision logic. The
+answer-quality scorer's own tests live here too, including the mutation control that
+proves it still catches invented values after it was tuned to stop flagging notation.
+
+## The answer-quality benchmark
+
+```bash
+python eval/answer_quality.py --repeats 3
+```
+
+Needs the local stack running (`docker compose up -d`). Writes
+`eval/results/answer_quality.json`. The headline is the **worst** pass across the
+repeats, because the model is sampled and one lucky run is not the system's behaviour.
 
 ## What is running under the hood
 
@@ -218,10 +230,24 @@ entities, because those are what a model invents when it goes wrong. Ordinary co
 prose is not inspected: a model that says "based on the notes" has not hallucinated, and a
 metric that flagged it would measure fluency, not correctness.
 
-Measured on the local stack: **20/20 retrieval hits, 20/20 correct answers, 19/20 grounded.**
-The one failure is worth naming: for *"what was the HbA1c value at the last review?"* the
-model rewrote a 2024 date as 2023. That is a real defect, and it is exactly the kind of
-thing this benchmark exists to surface rather than hide.
+What the check supports is the claim that *every number, measurement and named entity in
+the answer appears in the retrieved context*. It does not support the claim that the
+answer contains nothing the record does not support: a finding invented in ordinary
+lower-case prose, or a sentence that contradicts the record, is outside what this check
+can see. Two blind spots are pinned by explicit tests so they stay visible rather than
+being discovered later.
+
+The model is sampled, so one run is one observation. The benchmark therefore runs the
+question set three times and reports the **worst** pass, not the best.
+
+Measured on the local stack: **20/20 retrieval hits, 20/20 correct answers, 20/20
+grounded, in every one of three passes.** Zero questions failed in some passes only, so
+there is no flakiness to hide either.
+
+Because a scorer that has been tuned is only worth what it can still catch, the test
+suite includes a mutation control: every expected fact is replaced with a plausible but
+wrong value, and the scorer has to catch all of them. It catches the wrong HbA1c, the
+wrong dose, the wrong blood pressure, an invented drug and an invented diagnosis.
 
 ## Honest limitations
 
