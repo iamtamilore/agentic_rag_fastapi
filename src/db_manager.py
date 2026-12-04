@@ -247,6 +247,32 @@ class DatabaseManager:
         finally:
             self.put_conn(conn)
 
+    def find_assigned_patient_by_details(
+        self, doctor_id: int, first_name: str, last_name: str, dob: str
+    ) -> int | None:
+        """Find a patient only if the given doctor is assigned to them.
+
+        Lookup by name and date of birth is a common route into someone else's
+        record, so the search itself is scoped to the caller's care team.
+        """
+        conn = self.get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL(self.queries["find_assigned_patient_by_details"]),
+                    (doctor_id, first_name, last_name, dob),
+                )
+                results = cur.fetchall()
+                if len(results) == 1:
+                    return results[0]["id"]
+                log.warning(
+                    "No assigned patient found for the requested details "
+                    f"(doctor_id={doctor_id})"
+                )
+                return None
+        finally:
+            self.put_conn(conn)
+
     def get_patient_by_id(self, patient_id: int) -> Dict | None:
         conn = self.get_conn()
         try:
@@ -267,6 +293,82 @@ class DatabaseManager:
         finally:
             self.put_conn(conn)
 
+    def get_doctor_by_id(self, doctor_id: int) -> dict | None:
+        conn = self.get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(sql.SQL(self.queries["get_doctor_by_id"]), (doctor_id,))
+                return cur.fetchone()
+        finally:
+            self.put_conn(conn)
+
+    def get_patient_assignment(self, doctor_id: int, patient_id: int) -> dict | None:
+        """Return the doctor-to-patient assignment row, or None if there is none.
+
+        This is the authorization check for every patient-scoped read and write.
+        Absence of a row means no access: the default is deny.
+        """
+        conn = self.get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL(self.queries["get_patient_assignment"]),
+                    (doctor_id, patient_id),
+                )
+                return cur.fetchone()
+        finally:
+            self.put_conn(conn)
+
+    def assign_patient_to_doctor(
+        self,
+        doctor_id: int,
+        patient_id: int,
+        scope: str = "read_write",
+        assigned_by: int | None = None,
+    ) -> None:
+        conn = self.get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL(self.queries["insert_patient_assignment"]),
+                    (doctor_id, patient_id, scope, assigned_by),
+                )
+            conn.commit()
+            log.info(
+                f"Assigned patient {patient_id} to doctor {doctor_id} "
+                f"with scope {scope}"
+            )
+        except Exception as e:
+            log.error(f"Error assigning patient {patient_id}: {e}")
+            conn.rollback()
+            raise
+        finally:
+            self.put_conn(conn)
+
+    def list_patient_assignments_for_doctor(self, doctor_id: int) -> list[dict]:
+        conn = self.get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL(self.queries["list_patient_assignments_for_doctor"]),
+                    (doctor_id,),
+                )
+                return cur.fetchall()
+        finally:
+            self.put_conn(conn)
+
+    def list_patient_assignments_for_patient(self, patient_id: int) -> list[dict]:
+        conn = self.get_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql.SQL(self.queries["list_patient_assignments_for_patient"]),
+                    (patient_id,),
+                )
+                return cur.fetchall()
+        finally:
+            self.put_conn(conn)
+
     def log_query(self, patient_id: int, question: str, context: str, answer: str):
         conn = self.get_conn()
         try:
@@ -283,16 +385,25 @@ class DatabaseManager:
         finally:
             self.put_conn(conn)
 
-    def log_action(self, doctor_id: int, action: str, patient_id: int | None = None):
+    def log_action(
+        self,
+        doctor_id: int,
+        action: str,
+        patient_id: int | None = None,
+        outcome: str = "success",
+    ):
         conn = self.get_conn()
         try:
             with conn.cursor() as cur:
                 cur.execute(
                     sql.SQL(self.queries["insert_audit_log"]),
-                    (doctor_id, patient_id, action),
+                    (doctor_id, patient_id, action, outcome),
                 )
             conn.commit()
-            log.info(f"Audit log created for doctor_id {doctor_id}: {action}")
+            log.info(
+                f"Audit log created for doctor_id {doctor_id}: "
+                f"{action} (outcome={outcome})"
+            )
         except Exception as e:
             log.error(f"Error creating audit log: {e}")
             conn.rollback()

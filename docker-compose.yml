@@ -18,10 +18,12 @@ services:
     image: pgvector/pgvector:pg15
     container_name: agentic_rag_fastapi-db-1
     restart: always
+    env_file:
+      - .env
     environment:
-      POSTGRES_USER: rag_user
-      POSTGRES_PASSWORD: password123
-      POSTGRES_DB: rag_db
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
     ports:
       - "5433:5432"
     volumes:
@@ -38,20 +40,20 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: agentic_rag_ingestion
-    # This command will now execute the new ingestion script
-    command: /app/ingestion.sh 
+    command: /app/ingestion.sh
+    env_file:
+      - .env
     environment:
       DB_HOST: db
       DB_PORT: 5432
-      DB_USER: rag_user
-      DB_PASSWORD: password123
-      DB_NAME: rag_db
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
       OLLAMA_HOST: ollama:11434
     volumes:
       - ./src:/app/src
-      - ./patient_data.csv:/app/patient_data.csv
       - ./queries.sql:/app/queries.sql
-      - ./ingestion.sh:/app/ingestion.sh # <-- Mount the new script here
+      - ./ingestion.sh:/app/ingestion.sh
     depends_on:
       db:
         condition: service_healthy
@@ -65,14 +67,16 @@ services:
       dockerfile: Dockerfile
     container_name: agentic_rag_fastapi-web-1
     restart: always
+    env_file:
+      - .env
     environment:
       DB_HOST: db
       DB_PORT: 5432
-      DB_USER: rag_user
-      DB_PASSWORD: password123
-      DB_NAME: rag_db
+      DB_USER: ${DB_USER}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME}
       OLLAMA_HOST: ollama:11434
-      SECRET_KEY: "a_very_secret_key_that_should_be_changed"
+      SECRET_KEY: ${SECRET_KEY}
     command: uvicorn src.main:app --host 0.0.0.0 --port 8000
     ports:
       - "8000:8000"

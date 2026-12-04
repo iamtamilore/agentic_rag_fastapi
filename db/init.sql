@@ -59,9 +59,32 @@ CREATE TABLE IF NOT EXISTS audit_log (
     doctor_id INT NOT NULL,
     patient_id INT,
     action TEXT NOT NULL,
+    outcome VARCHAR(20) NOT NULL DEFAULT 'success',
     timestamp TIMESTAMPTZ DEFAULT NOW(),
     FOREIGN KEY (doctor_id) REFERENCES doctors(id)
 );
+
+-- Care-team assignments: which doctor may access which patient, and at what scope.
+-- Authentication alone is not authorization. Every patient-scoped endpoint checks
+-- this table before reading or writing clinical data.
+CREATE TABLE IF NOT EXISTS doctor_patient_assignments (
+    id SERIAL PRIMARY KEY,
+    doctor_id INT NOT NULL,
+    patient_id INT NOT NULL,
+    scope VARCHAR(20) NOT NULL DEFAULT 'read_write',
+    assigned_by INT,
+    assigned_at TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (doctor_id, patient_id),
+    FOREIGN KEY (doctor_id) REFERENCES doctors(id) ON DELETE CASCADE,
+    FOREIGN KEY (patient_id) REFERENCES patients(id) ON DELETE CASCADE,
+    FOREIGN KEY (assigned_by) REFERENCES doctors(id),
+    CHECK (scope IN ('read', 'read_write'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_doctor_patient_assignments_doctor
+    ON doctor_patient_assignments (doctor_id);
+CREATE INDEX IF NOT EXISTS idx_doctor_patient_assignments_patient
+    ON doctor_patient_assignments (patient_id);
 
 -- Grant all privileges to our application user
 GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA public TO rag_user;

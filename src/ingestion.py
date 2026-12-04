@@ -5,6 +5,8 @@ from typing import Dict, Any, List
 from langchain_community.embeddings import OllamaEmbeddings
 from db_manager import DatabaseManager
 
+PATIENT_DATA_PATH = os.getenv("PATIENT_DATA_PATH", "patient_data.csv")
+
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
@@ -24,7 +26,7 @@ def ingest_patient_data(
         all_rows = []
         unique_patients = set()
 
-        with open("patient_data.csv", "r", encoding="utf-8") as csvfile:
+        with open(PATIENT_DATA_PATH, "r", encoding="utf-8") as csvfile:
             reader = csv.DictReader(csvfile)
             for row in reader:
                 all_rows.append(row)
@@ -91,7 +93,7 @@ def ingest_patient_data(
         log.info("Patient data ingestion from CSV complete.")
 
     except FileNotFoundError:
-        log.error("Ingestion failed: 'patient_data.csv' not found.")
+        log.error(f"Ingestion failed: '{PATIENT_DATA_PATH}' not found.")
         raise
     except Exception as e:
         log.error(f"An unexpected error occurred during ingestion: {e}", exc_info=True)
@@ -99,14 +101,18 @@ def ingest_patient_data(
 
 
 if __name__ == "__main__":
+    db_password = os.getenv("DB_PASSWORD")
+    if not db_password:
+        raise RuntimeError("DB_PASSWORD must be set in the environment")
     db_manager = DatabaseManager(
         host=os.getenv("DB_HOST", "db"),
         port=os.getenv("DB_PORT", "5432"),
         user=os.getenv("DB_USER", "rag_user"),
-        password=os.getenv("DB_PASSWORD", "password123"),
+        password=db_password,
         dbname=os.getenv("DB_NAME", "rag_db"),
     )
     embeddings_model = OllamaEmbeddings(
-        model="nomic-embed-text", base_url="http://ollama:11434"
+        model=os.getenv("EMBEDDING_MODEL", "nomic-embed-text"),
+        base_url=os.getenv("OLLAMA_BASE_URL", "http://ollama:11434"),
     )
     ingest_patient_data(db_manager, embeddings_model)

@@ -22,3 +22,5 @@ python-multipart
 
 # Testing framework
 pytest
+# httpx is required by fastapi.testclient
+httpx
